@@ -6,7 +6,9 @@ import os
 import json
 import logging
 import hashlib
-from graphql import parse, print_ast
+from graphql import parse, print_ast, validate
+from graphql.error import GraphQLSyntaxError
+from graphql.validation import NoSchemaIntrospectionCustomRule
 
 from odoo import http
 from odoo.addons.web.controllers.binary import Binary
@@ -222,7 +224,31 @@ class GraphQLController(http.Controller, GraphQLControllerMixin):
     @http.route(["/graphql/alokai", "/graphql/vsf"], auth="public", csrf=False)
     def graphql(self, **kwargs):
         self._set_website_context()
-        return self._handle_graphql_request(self._graphql_schema)
+        return self._refuse_introspection() or self._handle_graphql_request(self._graphql_schema)
+
+    def _refuse_introspection(self):
+        """Refuse __schema / __type queries outside debug mode: the full map of the API
+        only helps attackers find calls to abuse, and the storefront doesn't need it to
+        run. Staff, and servers in debug mode (dev, the storefront's code generator),
+        can still read it."""
+        ICP = request.env['ir.config_parameter'].sudo()
+        if ICP.get_param('alokai_debug_mode', False) or request.env.user._is_internal():
+            return None
+        data = self._parse_body()
+        queries = [item.get('query') for item in (data if isinstance(data, list) else [data])
+                   if isinstance(item, dict)] + [request.httprequest.args.get('query')]
+        for query in filter(None, queries):
+            try:
+                document = parse(query)
+            except GraphQLSyntaxError:
+                continue  # reported by the normal handling
+            if validate(self._graphql_schema, document, [NoSchemaIntrospectionCustomRule]):
+                response = request.make_response(
+                    json.dumps({'errors': [{'message': 'GraphQL introspection is disabled.'}]}),
+                    headers={'Content-Type': 'application/json'})
+                response.status_code = 400
+                return response
+        return None
 
     @http.route('/checkout-redirect', type='http', auth='none', csrf=False)
     def checkout_redirect(self, access_token=None, **kwargs):
