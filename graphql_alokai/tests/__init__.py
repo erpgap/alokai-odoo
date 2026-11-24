@@ -27,3 +27,4 @@ from . import test_website_menu
 from . import test_website_logo
 from . import test_image_cache
 from . import test_introspection
+from . import test_website_form
