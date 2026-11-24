@@ -90,6 +90,20 @@ class TestLogin2FA(AlokaiGraphQLCommon):
         body = self._gql(UPDATE_ACCOUNT)
         self.assertEqual(body['data']['updateMyAccount']['id'], self.partner.id)
 
+    def test_wrong_codes_stay_counted(self):
+        # graphql_base rolls back a request with errors: the failed codes must still
+        # count, or auth_totp's rate limit never stops guessing through the storefront.
+        self._login_pending_2fa()
+        right = _code(self.user_key)
+        wrong = str((int(right) + 1) % 1000000).zfill(6)
+        for _i in range(5):
+            self._gql(TOTP, {'code': wrong, 'uid': self.user.id}, expect_errors=True)
+        body = self._gql(TOTP, {'code': right, 'uid': self.user.id}, expect_errors=True)
+        self.assertIn('errors', body, "the right code was accepted after 5 wrong ones")
+        self._gql(UPDATE_ACCOUNT, expect_errors=True)
+        self.assertEqual(self.env['auth.totp.rate.limit.log'].sudo().search_count([
+            ('user_id', '=', self.user.id), ('limit_type', '=', 'code_check')]), 5)
+
     def test_reset_password_returns_only_the_user(self):
         body = self._gql("""
             mutation ($email: String!) {

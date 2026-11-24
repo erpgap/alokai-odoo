@@ -290,6 +290,10 @@ class TotpVerification(graphene.Mutation):
                     'token': int(re.sub(r'\s', '', code)),
                 }, {'interactive': True})
         except AccessDenied as e:
+            # auth_totp counts the failed code to rate limit guessing, and graphql_base
+            # rolls back a request that returns an error: keep the count, or codes could
+            # be guessed through the storefront without limit.
+            env.cr.commit()
             raise GraphQLError(_(str(e)))
         except ValueError:
             raise GraphQLError(_("Invalid authentication code format."))
