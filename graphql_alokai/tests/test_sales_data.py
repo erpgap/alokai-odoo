@@ -65,3 +65,11 @@ class TestSalesData(TransactionCase):
         """Products bought on the same order are related, both ways."""
         self.assertEqual(self.shirt.frequently_bought_together_ids.related_product_id, self.scarf)
         self.assertEqual(self.scarf.frequently_bought_together_ids.related_product_id, self.shirt)
+
+    def test_frequently_bought_together_quantities(self):
+        """The quantity is what the two products sold together on each order,
+        added up; two variants of one product never relate it to itself."""
+        self.assertEqual(self.shirt.frequently_bought_together_ids.qty, 1)
+        self.assertEqual(self.scarf.frequently_bought_together_ids.qty, 1)
+        self.assertFalse(self.env['product.template.fbt'].search([
+            ('product_id', '=', self.shirt.id), ('related_product_id', '=', self.shirt.id)]))
