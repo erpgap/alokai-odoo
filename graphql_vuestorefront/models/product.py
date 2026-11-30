@@ -4,7 +4,6 @@
 
 import json
 from odoo.osv import expression
-from collections import defaultdict
 from datetime import datetime, timedelta
 from odoo import models, fields, api, _
 from odoo.tools.float_utils import float_round
@@ -425,49 +424,41 @@ class ProductTemplate(models.Model):
 
     @api.model
     def calculate_frequently_bought_together(self):
+        """Products sold together on recent orders, with the quantity sold together.
+
+        One query on the order lines: reading `sale.report` record by record
+        rebuilt the whole report for each batch and took minutes on a busy shop.
+        Quantities are in the product's unit, as in the sales report.
+        """
         lookback_days = int(self.env['ir.config_parameter'].sudo().get_param('vsf_recent_sales_count_days', 30))
         date_days_ago = fields.Datetime.now() - timedelta(days=lookback_days)
-        done_states = self.env['sale.report'].sudo()._get_done_states()
-        domain = [
-            ('state', 'in', done_states),
-            ('date', '>=', date_days_ago),
-        ]
-        sale_groups = self.env['sale.report'].search(domain)
-
-        order_to_products = defaultdict(list)
-        for sale_group in sale_groups:
-            if sale_group.product_id.detailed_type in ['product', 'consu']:
-                order_id = sale_group.order_reference
-                product_id = sale_group.product_id.product_tmpl_id.id
-                qty = sale_group.product_uom_qty
-                order_to_products[order_id].append((product_id, qty))
-
-        product_relations = defaultdict(lambda: defaultdict(float))
-        for _, products in order_to_products.items():
-            # For each order, track pairs of products and add their quantities
-            for i in range(len(products)):
-                for j in range(i + 1, len(products)):
-                    product_a, qty_a = products[i]
-                    product_b, qty_b = products[j]
-                    # Add the quantities of the products to each other (since it's symmetric)
-                    product_relations[product_a][product_b] += min(qty_a, qty_b)
-                    product_relations[product_b][product_a] += min(qty_a, qty_b)
-
+        done_states = tuple(self.env['sale.report'].sudo()._get_done_states())
+        self.env.flush_all()
         cr = self.env.cr
-        cr.execute('TRUNCATE TABLE product_template_fbt RESTART IDENTITY CASCADE')
-
-        values = []
-        for product_id, related_products in product_relations.items():
-            related_product_pairs = sorted(related_products.items(), key=lambda p: -p[1])
-            for related_product_id, qty in related_product_pairs:
-                values.append((product_id, related_product_id, qty))
-
-        if values:
-            query = f"""
-                INSERT INTO product_template_fbt (product_id, related_product_id, qty)
-                VALUES %s
-            """
-            execute_values(cr, query, values)
+        cr.execute('DELETE FROM product_template_fbt')
+        cr.execute("""
+            WITH sold AS (
+                SELECT l.order_id, l.product_id, p.product_tmpl_id,
+                       SUM(l.product_uom_qty / u.factor * u2.factor) AS qty
+                  FROM sale_order_line l
+                  JOIN sale_order s ON s.id = l.order_id
+                  JOIN product_product p ON p.id = l.product_id
+                  JOIN product_template t ON t.id = p.product_tmpl_id
+                  JOIN uom_uom u ON u.id = l.product_uom
+                  JOIN uom_uom u2 ON u2.id = t.uom_id
+                 WHERE s.state IN %s AND s.date_order >= %s
+                   AND l.display_type IS NULL AND t.detailed_type IN ('product', 'consu')
+                 GROUP BY l.order_id, l.product_id, p.product_tmpl_id
+            )
+            INSERT INTO product_template_fbt (product_id, related_product_id, qty)
+            SELECT a.product_tmpl_id, b.product_tmpl_id, SUM(LEAST(a.qty, b.qty))
+              FROM sold a
+              JOIN sold b ON b.order_id = a.order_id
+                         -- two variants of one product don't make it bought with itself
+                         AND b.product_tmpl_id != a.product_tmpl_id
+             GROUP BY a.product_tmpl_id, b.product_tmpl_id
+        """, (done_states, date_days_ago))
+        self.env['product.template.fbt'].invalidate_model()
 
     def _has_no_variant_attributes(self):
             """ Overwrite : always return False regardless of product attributes variant creation mode setting
