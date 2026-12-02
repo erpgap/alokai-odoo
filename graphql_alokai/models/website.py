@@ -796,7 +796,9 @@ class WebsiteMenu(models.Model):
             ])
             if top_entries.filtered(lambda menu: menu.name == 'Women'):
                 continue
-            top_entries.filtered(lambda menu: menu.url in ('/', '/shop', '/contactus')).unlink()
+            dropped = top_entries.filtered(lambda menu: menu.url in ('/', '/shop', '/contactus'))
+            top_entries -= dropped
+            dropped.unlink()
             values = {'website_id': website.id}
             for sequence, (name, url) in enumerate(departments, start=1):
                 department = self.create({**values, 'name': name, 'url': '#', 'sequence': sequence})
