@@ -196,32 +196,44 @@ class ProductTemplate(models.Model):
         works out stock, wishlist and discount data the JSON-LD never reads,
         which made it most of the cost of a product page's query.
 
-        Outside a shop request (no pricelist on the request) it falls back to
-        combination info, which knows how to find one.
+        A template with no variant yet (a new one, in the backend form) is
+        priced itself, under its own id.
+
+        Outside a shop request - the backend, a cron, a shell - there is no
+        pricelist or fiscal position on the request, and combination info
+        cannot work (it reads the request's website): it prices for a visitor
+        of the website instead, with the pricelist and fiscal position the
+        website gives its public user.
         """
         variants = self.product_variant_ids
-        if not variants:
+        templates = self.filtered(lambda template: not template.product_variant_ids)
+        if not variants and not templates:
             return {}
-        pricelist = request and getattr(request, 'pricelist', None)
-        if not pricelist:
-            return {v.id: v._get_combination_info_variant()['price'] for v in variants}
+        if request and getattr(request, 'website', None) and getattr(request, 'pricelist', None) is not None:
+            pricelist = request.pricelist
+            fiscal_position = request.fiscal_position
+        else:
+            visitor = website.sudo().user_id
+            pricelist = website.with_user(visitor).sudo().get_pricelist_available()[:1]
+            fiscal_position = self.env['account.fiscal.position'].sudo()._get_fiscal_position(visitor.partner_id)
 
         currency = website.currency_id
-        rule_prices = pricelist.with_context(self.env.context)._compute_price_rule(
-            variants, 1.0, currency=currency,
-        )
-        fiscal_position = request.fiscal_position
+        pricelist = pricelist.with_context(self.env.context)
         company = self.env.company
         prices = {}
-        for variant in variants:
-            price = rule_prices[variant.id][0]
-            product_taxes = variant.sudo().taxes_id._filter_taxes_by_company(company)
-            if product_taxes:
-                price = self._apply_taxes_to_price(
-                    price, currency, product_taxes, fiscal_position.map_tax(product_taxes),
-                    variant, website=website,
-                )
-            prices[variant.id] = price
+        for records in (variants, templates):
+            if not records:
+                continue
+            rule_prices = pricelist._compute_price_rule(records, 1.0, currency=currency)
+            for record in records:
+                price = rule_prices[record.id][0]
+                product_taxes = record.sudo().taxes_id._filter_taxes_by_company(company)
+                if product_taxes:
+                    price = self._apply_taxes_to_price(
+                        price, currency, product_taxes, fiscal_position.map_tax(product_taxes),
+                        record, website=website,
+                    )
+                prices[record.id] = price
         return prices
 
     # Variant axes schema.org has a property for. Google reads them from
@@ -361,7 +373,7 @@ class ProductTemplate(models.Model):
                 if axes:
                     json_ld["variesBy"] = [f"https://schema.org/{axis}" for axis in axes]
             else:
-                price = shop_prices[variants.id] if variants else product._get_combination_info()['price']
+                price = shop_prices[(variants or product).id]
                 json_ld = {
                     "@context": "https://schema.org",
                     "@type": "Product",
