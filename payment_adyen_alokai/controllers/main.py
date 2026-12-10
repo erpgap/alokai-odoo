@@ -21,6 +21,7 @@ transaction was ``created_on_alokai``:
 """
 
 import pprint
+import urllib.parse
 
 from odoo import _, http, release
 from odoo.exceptions import ValidationError
@@ -36,6 +37,26 @@ _logger = get_payment_logger(__name__)
 
 
 class AdyenControllerInherit(AdyenController):
+
+    @staticmethod
+    def _alokai_adyen_origin(tx_sudo):
+        """Origin (scheme://host[:port]) of the storefront page running the Adyen component.
+
+        Adyen posts the native 3DS2 fingerprint/challenge result back to ``origin`` with
+        ``window.postMessage``. The browser drops that message unless ``origin`` is the
+        storefront's own origin, so sending Odoo's base URL leaves the payment hanging
+        after the challenge. Returns ``None`` when the storefront URL is unknown.
+        """
+        website = tx_sudo.sale_order_ids[:1].website_id
+        storefront_url = website and website._alokai_domain()
+        if not storefront_url:
+            return None
+        if '://' not in storefront_url:
+            storefront_url = f'https://{storefront_url}'
+        parts = urllib.parse.urlsplit(storefront_url)
+        if not parts.netloc:
+            return None
+        return f'{parts.scheme}://{parts.netloc}'
 
     @http.route()
     def adyen_payments(
@@ -66,10 +87,13 @@ class AdyenControllerInherit(AdyenController):
 
         # --- Alokai adjustment: use the real shopper IP when behind a reverse proxy ---
         shopper_ip = payment_utils.get_customer_ip_address()
+        origin = provider_sudo.get_base_url()
         if tx_sudo.created_on_alokai:
             if request.httprequest.headers.environ.get('HTTP_REAL_IP', False) and \
                     request.httprequest.headers.environ['HTTP_REAL_IP']:
                 shopper_ip = request.httprequest.headers.environ['HTTP_REAL_IP']
+            # --- Alokai adjustment: the Adyen component runs on the storefront, not on Odoo ---
+            origin = self._alokai_adyen_origin(tx_sudo) or origin
 
         data = {
             'merchantAccount': provider_sudo.adyen_merchant_account,
@@ -101,7 +125,7 @@ class AdyenControllerInherit(AdyenController):
                 }
             },
             'channel': 'web',  # Required to support 3DS
-            'origin': provider_sudo.get_base_url(),  # Required to support 3DS
+            'origin': origin,  # Required to support 3DS
             'browserInfo': browser_info,  # Required to support 3DS
             'returnUrl': urls.urljoin(
                 provider_sudo.get_base_url(),
