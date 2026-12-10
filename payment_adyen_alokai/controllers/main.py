@@ -94,6 +94,12 @@ class AdyenControllerInherit(AdyenController):
                 shopper_ip = request.httprequest.headers.environ['HTTP_REAL_IP']
             # --- Alokai adjustment: the Adyen component runs on the storefront, not on Odoo ---
             origin = self._alokai_adyen_origin(tx_sudo) or origin
+            # --- Alokai adjustment: the transaction was opened with the provider's first
+            # payment method; record the one the shopper chose, even if the payment never
+            # comes back from Adyen ---
+            chosen_method = tx_sudo._adyen_alokai_get_payment_method(payment_method)
+            if chosen_method:
+                tx_sudo.payment_method_id = chosen_method
 
         data = {
             'merchantAccount': provider_sudo.adyen_merchant_account,
