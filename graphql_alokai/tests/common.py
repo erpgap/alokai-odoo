@@ -23,6 +23,7 @@ are reused across the query and mutation tests.
 
 import json
 
+from odoo.exceptions import ValidationError
 from odoo.tests.common import HttpCase, new_test_user
 
 
@@ -339,9 +340,17 @@ class AlokaiGraphQLCommon(HttpCase):
         cls.provider = env['payment.provider'].search(
             [('state', 'in', ('enabled', 'test'))], limit=1)
         if not cls.provider:
-            cls.provider = env['payment.provider'].search([], limit=1)
-            if cls.provider:
-                cls.provider.state = 'test'
+            # The first provider that can be put in test mode: the others (e.g. Adyen,
+            # Stripe) need their credentials first.
+            for provider in env['payment.provider'].search([]):
+                try:
+                    with cls.cr.savepoint():
+                        provider.state = 'test'
+                        provider.flush_recordset()
+                except ValidationError:
+                    continue
+                cls.provider = provider
+                break
         cls.transaction = False
         if cls.provider:
             cls.transaction = env['payment.transaction'].create({
