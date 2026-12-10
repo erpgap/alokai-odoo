@@ -44,6 +44,15 @@ PaymentTransactionState = graphene.Enum('PaymentTransactionState', [('Draft', 'd
                                                                ('Authorized', 'authorized'), ('Confirmed', 'done'),
                                                                ('Canceled', 'cancel'), ('Error', 'error')])
 
+
+def _taxes_info(taxes):
+    """ The taxes of a combination info: one tax as `{id, name}`, several as a list of them. """
+    if not taxes:
+        return None
+    values = [{'id': tax.id, 'name': tax.name} for tax in taxes]
+    return values[0] if len(values) == 1 else values
+
+
 class PageTypeEnum(graphene.Enum):
     STATIC = 'static'
     PRODUCTS = 'products'
@@ -734,20 +743,8 @@ class Product(OdooObjectType):
             pricing_info['currency'] = None
         if pricing_info.get('date', False):
             pricing_info['date'] = '%s' % pricing_info['date']
-        if pricing_info.get('product_taxes', False) and pricing_info['product_taxes'].id:
-            pricing_info['product_taxes'] = {
-                'id': pricing_info['product_taxes'].id,
-                'name': pricing_info['product_taxes'].name
-            }
-        else:
-            pricing_info['product_taxes'] = None
-        if pricing_info.get('taxes', False) and pricing_info['taxes'].id:
-            pricing_info['taxes'] = {
-                'id': pricing_info['taxes'].id,
-                'name': pricing_info['taxes'].name
-            }
-        else:
-            pricing_info['taxes'] = None
+        pricing_info['product_taxes'] = _taxes_info(pricing_info.get('product_taxes'))
+        pricing_info['taxes'] = _taxes_info(pricing_info.get('taxes'))
         if pricing_info.get('combination', False) and pricing_info['combination'].ids:
             pricing_info['combination'] = [{
                 'id': attribute_value.id,
@@ -814,20 +811,8 @@ class Product(OdooObjectType):
             pricing_info['currency'] = None
         if pricing_info.get('date', False):
             pricing_info['date'] = '%s' % pricing_info['date']
-        if pricing_info.get('product_taxes', False) and pricing_info['product_taxes'].id:
-            pricing_info['product_taxes'] = {
-                'id': pricing_info['product_taxes'].id,
-                'name': pricing_info['product_taxes'].name
-            }
-        else:
-            pricing_info['product_taxes'] = None
-        if pricing_info.get('taxes', False) and pricing_info['taxes'].id:
-            pricing_info['taxes'] = {
-                'id': pricing_info['taxes'].id,
-                'name': pricing_info['taxes'].name
-            }
-        else:
-            pricing_info['taxes'] = None
+        pricing_info['product_taxes'] = _taxes_info(pricing_info.get('product_taxes'))
+        pricing_info['taxes'] = _taxes_info(pricing_info.get('taxes'))
         if pricing_info.get('combination', False) and pricing_info['combination'].ids:
             pricing_info['combination'] = [{
                 'id': attribute_value.id,
