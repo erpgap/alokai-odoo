@@ -115,6 +115,28 @@ class TestAlokaiStripeMutations(AlokaiGraphQLCommon):
         self.assertEqual(tx.provider_reference, 'pi_mock_123',
                          "PaymentIntent id should be stored for reconciliation")
 
+    def test_stripe_transaction_intent_accepts_every_method(self):
+        """The PaymentIntent is created inside shop_payment_transaction, before the
+        transaction is flagged: it must still allow every method of the provider."""
+        self._add_to_cart()
+        self._select_shipping()
+        sent = []
+
+        def record_send(tx_self, method, endpoint, **kwargs):
+            if endpoint == 'payment_intents':
+                sent.append(kwargs.get('data') or {})
+            return _fake_stripe_send(tx_self, method, endpoint, **kwargs)
+
+        mutation = """
+            mutation ($id: Int!) { stripeTransaction(providerId: $id) { transaction } }
+        """
+        with patch.object(type(self.env[TX_MODEL]), '_send_api_request', record_send):
+            self._gql(mutation, {'id': self.stripe.id})
+
+        self.assertTrue(sent, "a PaymentIntent should have been created")
+        self.assertIsInstance(sent[0].get('payment_method_types[]'), list)
+        self.assertEqual(len(sent[0]['payment_method_types[]']), len(self.stripe.payment_method_ids))
+
     def test_stripe_provider_required(self):
         """A non-Stripe / unknown provider id is rejected cleanly."""
         self._add_to_cart()

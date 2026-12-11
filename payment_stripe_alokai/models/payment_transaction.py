@@ -32,7 +32,7 @@ class PaymentTransaction(models.Model):
         own (backend) Stripe payments keep the default single-method payload.
         """
         payload = super()._stripe_prepare_payment_intent_payload()
-        if self.created_on_alokai:
+        if self.created_on_alokai or self.env.context.get('alokai_stripe_payment'):
             payload['payment_method_types[]'] = [
                 const.PAYMENT_METHODS_MAPPING.get(code, code)
                 for code in self.provider_id.payment_method_ids.mapped('code')

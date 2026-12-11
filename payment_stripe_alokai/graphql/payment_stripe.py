@@ -22,6 +22,7 @@ from graphene.types import generic
 from graphql import GraphQLError
 
 from odoo import _
+from odoo.http import request
 from odoo.addons.payment_stripe import const
 from odoo.addons.website_sale.controllers.payment import PaymentPortal
 from odoo.addons.graphql_alokai.graphql.registry import mutation_registry
@@ -124,6 +125,10 @@ class StripeTransaction(graphene.Mutation):
         # row to prevent concurrent payments.
         access_token = order.sudo()._portal_ensure_token()
 
+        # Odoo 19 creates the PaymentIntent inside shop_payment_transaction, before
+        # `created_on_alokai` can be written: flag the request so the intent is
+        # built for the storefront (every method of the provider).
+        request.update_context(alokai_stripe_payment=True)
         processing_values = PaymentPortal().shop_payment_transaction(
             order_id=order.id,
             access_token=access_token,
