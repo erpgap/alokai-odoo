@@ -465,7 +465,7 @@ class ProductTemplate(models.Model):
 
     @api.depends('name')
     def _compute_website_slug(self):
-        langs = self.env['res.lang'].search([])
+        langs = self.env['res.lang'].with_context(active_test=True).search([])
 
         for product in self:
             for lang in langs:

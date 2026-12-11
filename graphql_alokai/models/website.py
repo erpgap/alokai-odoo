@@ -83,7 +83,7 @@ class WebsiteSlugRedisMixin(models.AbstractModel):
 
     def _redis_slugs(self, live_only=True):
         """Every slug these records have, in every language."""
-        langs = self.env['res.lang'].search([])
+        langs = self.env['res.lang'].with_context(active_test=True).search([])
         return {
             slug
             for record in self
@@ -882,7 +882,7 @@ class BlogTag(models.Model):
 
     @api.depends('name')
     def _compute_website_slug(self):
-        langs = self.env['res.lang'].search([])
+        langs = self.env['res.lang'].with_context(active_test=True).search([])
 
         for blog_tag in self:
             for lang in langs:
@@ -904,7 +904,7 @@ class BlogBlog(models.Model):
 
     @api.depends('name')
     def _compute_website_slug(self):
-        langs = self.env['res.lang'].search([])
+        langs = self.env['res.lang'].with_context(active_test=True).search([])
 
         for blog in self:
             for lang in langs:
@@ -963,7 +963,7 @@ class BlogPost(models.Model):
 
     @api.depends('name', 'blog_id.website_slug')
     def _compute_website_slug(self):
-        langs = self.env['res.lang'].search([])
+        langs = self.env['res.lang'].with_context(active_test=True).search([])
 
         for blog_post in self:
             for lang in langs:
