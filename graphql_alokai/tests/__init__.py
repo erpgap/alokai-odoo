@@ -29,3 +29,4 @@ from . import test_image_cache
 from . import test_introspection
 from . import test_website_form
 from . import test_product_backend
+from . import test_gift_card_payment

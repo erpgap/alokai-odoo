@@ -2,6 +2,8 @@
 # Copyright 2024 ERPGAP/PROMPTEQUATION LDA
 # License LGPL-3.0 or later (http://www.gnu.org/licenses/lgpl).
 
+import logging
+
 import graphene
 from graphql import GraphQLError
 from odoo import _
@@ -11,6 +13,8 @@ from odoo.addons.graphql_alokai.graphql.registry import query_registry, mutation
 
 from odoo.addons.graphql_alokai.schemas.objects import PaymentProvider, PaymentTransaction
 from odoo.addons.graphql_alokai.schemas.shop import Cart, CartData
+
+_logger = logging.getLogger(__name__)
 
 
 class PaymentQuery(graphene.ObjectType):
@@ -123,6 +127,14 @@ class MakeGiftCardPayment(graphene.Mutation):
         tx = order.get_portal_last_transaction()
 
         if order and not order.amount_total and not tx:
+            # Only a gift card or coupon may stand in for a payment: without
+            # this, any cart brought to nothing to pay, even an empty one, was
+            # confirmed as an order.
+            if not order._alokai_is_paid_by_rewards():
+                _logger.warning(
+                    "Gift card payment refused for %s: no gift card or coupon pays for its products",
+                    order.name)
+                return MakeGiftCardPayment(done=False)
             # Nothing is left to pay, so nothing else stands between this call
             # and a confirmed order: refuse one with no customer to ship it to
             # (a guest's cart stays on the public partner until they give
