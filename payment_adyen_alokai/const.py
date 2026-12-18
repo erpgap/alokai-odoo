@@ -2,7 +2,18 @@
 # Copyright 2026 ERPGAP/PROMPTEQUATION LDA
 # License LGPL-3.0 or later (http://www.gnu.org/licenses/lgpl).
 
-from odoo.addons.payment_adyen.const import API_ENDPOINT_VERSIONS, CURRENCY_DECIMALS
+from odoo.addons.payment_adyen.const import (
+    API_ENDPOINT_VERSIONS,
+    CURRENCY_DECIMALS,
+    PAYMENT_METHODS_MAPPING,
+)
+
+# Mapping of payment method codes to Adyen codes.
+# Core maps 'apple_pay' to 'applepay' but has no entry for Google Pay, so Odoo's
+# 'google_pay' was sent to Adyen as is and rejected with "Invalid variant" (109).
+PAYMENT_METHODS_MAPPING.update({
+    'google_pay': 'googlepay',
+})
 
 # Endpoints of the API.
 # See https://docs.adyen.com/api-explorer/#/CheckoutService/v70/overview for Checkout API

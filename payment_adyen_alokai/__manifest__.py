@@ -23,7 +23,14 @@
     ],
 
     # Views
-    'data': [],
+    'data': [
+        'data/payment_method_data.xml',
+    ],
+    'assets': {
+        'web.assets_frontend': [
+            'payment_adyen_alokai/static/src/interactions/payment_form.js',
+        ],
+    },
 
     # Technical
     'installable': True,

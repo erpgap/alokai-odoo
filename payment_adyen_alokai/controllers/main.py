@@ -69,18 +69,20 @@ class AdyenControllerInherit(AdyenController):
         proxy IP; for storefront (Alokai) transactions we prefer the real client IP from
         the ``HTTP_REAL_IP`` header. Everything else is the core v19 request.
         """
-        # Check that the transaction details have not been altered. This allows preventing users
-        # from validating transactions by paying less than agreed upon.
-        if not payment_utils.check_access_token(
-            access_token, reference, converted_amount, currency_id, partner_id
-        ):
-            raise ValidationError(_("Received tampered payment request data."))
-
         # Prepare the payment request to Adyen
         provider_sudo = request.env['payment.provider'].sudo().browse(provider_id).exists()
         tx_sudo = request.env['payment.transaction'].sudo().search([
             ('provider_id', '=', provider_sudo.id), ('reference', '=', reference),
         ])
+
+        # Check that the transaction details have not been altered. This allows preventing users
+        # from validating transactions by paying less than agreed upon.
+        # Core signs the token with the transaction id since odoo/odoo 176df238e17 (opw-6776521).
+        if not payment_utils.check_access_token(
+            access_token, tx_sudo.id, converted_amount, currency_id, partner_id
+        ):
+            raise ValidationError(_("Received tampered payment request data."))
+
         partner_country_code = (
             tx_sudo.partner_country_id.code or provider_sudo.company_id.country_id.code or 'NL'
         )

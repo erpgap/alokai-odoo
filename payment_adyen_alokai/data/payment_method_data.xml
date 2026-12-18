@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Apple Pay and Google Pay as Adyen payment methods.
+
+    Odoo stopped shipping these two records (odoo/odoo 47e9e6609fe) and only offers the
+    wallets as Stripe express checkout. With Adyen they are ordinary payment methods of
+    the payment step, paid with their own button (see static/src/interactions/payment_form.js).
+    Link them to the Adyen provider in its "Payment Methods" tab, as any other method.
+-->
+<odoo noupdate="1">
+
+    <record id="payment_method_apple_pay" model="payment.method">
+        <field name="name">Apple Pay</field>
+        <field name="code">apple_pay</field>
+        <field name="sequence">1000</field>
+        <field name="image" type="base64" file="payment/static/img/apple_pay.png"/>
+        <field name="support_tokenization">False</field>
+        <field name="support_express_checkout">False</field>
+        <field name="support_manual_capture">partial</field>
+        <field name="support_refund">partial</field>
+    </record>
+
+    <record id="payment_method_google_pay" model="payment.method">
+        <field name="name">Google Pay</field>
+        <field name="code">google_pay</field>
+        <field name="sequence">1000</field>
+        <field name="image" type="base64" file="payment/static/img/google_pay.png"/>
+        <field name="support_tokenization">False</field>
+        <field name="support_express_checkout">False</field>
+        <field name="support_manual_capture">partial</field>
+        <field name="support_refund">partial</field>
+    </record>
+
+</odoo>
