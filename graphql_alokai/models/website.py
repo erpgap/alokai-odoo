@@ -17,6 +17,7 @@ from collections import defaultdict
 from html import unescape
 from odoo import models, fields, api, tools
 from odoo.tools import split_every
+from odoo.tools.translate import code_translations
 from odoo import _
 from odoo.addons.graphql_alokai.schemas.objects import get_image_url
 from odoo.fields import Domain
@@ -27,6 +28,10 @@ _logger = logging.getLogger(__name__)
 
 # Records per dirty entry, and per request to a storefront Odoo pushes to.
 DIRTY_BATCH = 1000
+
+# The name Odoo gives the top menu it makes for each website
+# (website.copy_menu_hierarchy), in English: its translations are looked up.
+TOP_MENU_NAME = 'Top Menu for Website %s'
 
 # Payment return URL field: (the field editing its path, the default path).
 PAYMENT_RETURN_FIELDS = {
@@ -686,30 +691,97 @@ class WebsiteMenu(models.Model):
              "no parent.",
     )
 
+    alokai_top_menu = fields.Boolean(
+        'Odoo Top Menu',
+        copy=False,
+        readonly=True,
+        index='btree_not_null',
+        help="Set on the top menu Odoo makes for each website, and only on it: "
+             "what Odoo puts under that menu moves to the top level. A "
+             "merchant's own entries never have it, so none is taken for it.",
+    )
+
     # The storefront header's top entries are the header menus without a
     # parent. Odoo still keeps a top menu per website (Top Menu for Website N):
     # its own code looks it up (website.menu_id) to add entries, for a new
     # website and for a module's page. That menu is kept, hidden and empty:
     # whatever Odoo puts under it moves to the top level.
+    #
+    # It is known by alokai_top_menu, never guessed from its position: taking
+    # the oldest menu without a parent took a merchant's first entry wherever
+    # Odoo's had been deleted, and moved that entry's submenus to the top level
+    # on every update. A website without one has nothing hidden or moved.
 
     @api.model
     def _alokai_main_menus(self, website_ids=None):
-        """Each website's hidden top menu: its oldest header menu without a
-        parent, the one Odoo creates with the website. The oldest by id, not
-        the first by sequence as Odoo has it, so an entry of the merchant's,
-        also without a parent, never takes its place whatever its sequence."""
+        """Each website's hidden top menu: the one Odoo made for it, flagged
+        alokai_top_menu. None for a website whose top menu Odoo no longer
+        has. The oldest, should a website have two."""
         domain = [
+            ('alokai_top_menu', '=', True),
             ('website_id', '!=', False),
             ('parent_id', '=', False),
-            ('is_footer', '=', False),
-            ('is_mega_menu', '=', False),
         ]
         if website_ids is not None:
             domain.append(('website_id', 'in', list(website_ids)))
         groups = self.sudo()._read_group(domain, ['website_id'], ['id:min'])
         return self.browse([menu_id for _website, menu_id in groups])
 
-    @api.depends('parent_id', 'website_id', 'is_footer', 'is_mega_menu')
+    def copy_data(self, default=None):
+        # Odoo makes a website's top menu by copying its default main menu
+        # (website.copy_menu_hierarchy), in whatever language: flag it there.
+        vals_list = super().copy_data(default=default)
+        default_menu = self.env.ref('website.main_menu', raise_if_not_found=False)
+        for menu, vals in zip(self, vals_list):
+            if default_menu and menu == default_menu and vals.get('website_id'):
+                vals['alokai_top_menu'] = True
+        return vals_list
+
+    @api.model
+    def _alokai_top_menu_patterns(self):
+        """The names Odoo gives a website's top menu, in English and in every
+        installed language, as patterns matching any website number."""
+        names = {TOP_MENU_NAME}
+        for lang, _name in self.env['res.lang'].get_installed():
+            translated = code_translations.get_python_translations('website', lang).get(TOP_MENU_NAME)
+            if translated and '%s' in translated:
+                names.add(translated)
+        return [re.compile('^%s$' % re.escape(name).replace('%s', r'\d+')) for name in names]
+
+    @api.model
+    def _alokai_mark_top_menus(self):
+        """Flags the top menu Odoo made for each website that has none
+        flagged: one made before this module was installed, or before the flag
+        existed.
+
+        Only a menu Odoo would have made: no parent, no page, a header menu,
+        and named as Odoo names it (in any language it is stored in). Nothing
+        is guessed: a website whose top menu was deleted or renamed gets none,
+        and its menus stay exactly where they are.
+        """
+        Menu = self.sudo()
+        flagged = Menu.search([('alokai_top_menu', '=', True)]).website_id
+        websites = self.env['website'].sudo().search([('id', 'not in', flagged.ids)])
+        if not websites:
+            return
+        patterns = self._alokai_top_menu_patterns()
+        candidates = Menu.search([
+            ('website_id', 'in', websites.ids),
+            ('parent_id', '=', False),
+            ('page_id', '=', False),
+            ('controller_page_id', '=', False),
+            ('is_footer', '=', False),
+            ('is_mega_menu', '=', False),
+        ], order='id')
+        for website in websites:
+            for menu in candidates.filtered(lambda m: m.website_id == website):
+                names = (menu._fields['name']._get_stored_translations(menu) or {}).values()
+                if any(pattern.match(name or '') for name in names for pattern in patterns):
+                    menu.alokai_top_menu = True
+                    _logger.info("graphql_alokai: menu %s is the top menu of website %s", menu.id, website.id)
+                    break
+
+    @api.depends('parent_id', 'website_id', 'is_footer', 'is_mega_menu', 'alokai_top_menu')
     def _compute_is_main_menu(self):
         main_menus = self._alokai_main_menus(self.website_id.ids)
         for menu in self:
@@ -746,7 +818,9 @@ class WebsiteMenu(models.Model):
     def _alokai_flatten_header_menus(self):
         """Moves what sits under a hidden top menu to the top level: a new
         website's default entries, a module's entry, and, on updating this
-        module, the menus made when top entries had that parent."""
+        module, the menus made when top entries had that parent. Only from
+        under Odoo's own top menu (see _alokai_main_menus): a merchant's
+        submenus are never touched."""
         main_menus = self._alokai_main_menus()
         under = self.sudo().search([('parent_id', 'in', main_menus.ids)])
         if under:

@@ -6,7 +6,10 @@
 <odoo>
 
     <!-- Header menus: top entries have no parent; on update, those under the
-         hidden top menu Odoo keeps move up (see website.menu). -->
+         hidden top menu Odoo keeps move up (see website.menu). That menu is
+         flagged first, only where Odoo's own is recognised: a website without
+         one has nothing moved. -->
+    <function model="website.menu" name="_alokai_mark_top_menus"/>
     <function model="website.menu" name="_alokai_flatten_header_menus"/>
 
     <!-- The storefront shows the website's logo: Odoo's placeholder is
