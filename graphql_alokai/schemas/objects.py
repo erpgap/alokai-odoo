@@ -1359,6 +1359,11 @@ class WebsiteMenu(OdooObjectType):
     childs = graphene.List(graphene.NonNull(lambda: WebsiteMenu))
     images = graphene.List(graphene.NonNull(lambda: WebsiteMenuImage))
 
+    def resolve_url(self, info):
+        # Odoo 19 requires a URL and stores '#' for an entry without a link,
+        # where 17 stored none: the storefront still gets null for it.
+        return None if self.url in (False, '', '#') else self.url
+
     def resolve_parent(self, info):
         return self.parent_id or None
 

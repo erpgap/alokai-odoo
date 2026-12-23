@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from odoo.tests.common import TransactionCase, tagged
 from odoo.tools.misc import file_path
 
+from odoo.addons.graphql_alokai.schemas.objects import WebsiteMenu
 from odoo.addons.graphql_alokai.schemas.website import WebsiteQuery
 
 
@@ -72,6 +73,13 @@ class TestWebsiteMenu(TransactionCase):
         self.assertFalse(column.parent_id)
         self.assertFalse(column.is_main_menu)
         self.assertNotIn(column, self._header())
+
+    def test_an_entry_without_a_link_has_no_url(self):
+        heading = self.Menu.create({'name': 'Women', 'url': '#', 'website_id': self.website.id})
+        link = self.Menu.create({'name': 'Sale', 'url': '/sale', 'website_id': self.website.id})
+        self.assertEqual(heading.url, '#')
+        self.assertIsNone(WebsiteMenu.resolve_url(heading, None))
+        self.assertEqual(WebsiteMenu.resolve_url(link, None), '/sale')
 
     def test_is_main_menu_can_be_searched(self):
         self.assertIn(self.main, self.Menu.search([('is_main_menu', '=', True)]))
