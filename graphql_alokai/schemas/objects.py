@@ -796,8 +796,11 @@ class Product(OdooObjectType):
 
     # Specific to use in Product Template
     def resolve_combination_info(self, info):
+        pricing_info = get_template_pricing_info(info, self)
+        if not pricing_info:
+            return None
         # Copy the cached dict: this resolver rewrites keys for serialisation.
-        pricing_info = dict(get_template_pricing_info(info, self))
+        pricing_info = dict(pricing_info)
         if pricing_info.get('currency', False) and pricing_info['currency'].id:
             pricing_info['formatted_price'] = pricing_info['currency'].format(pricing_info['price'])
             pricing_info['formatted_list_price'] = pricing_info['currency'].format(pricing_info['list_price'])

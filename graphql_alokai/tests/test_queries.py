@@ -155,6 +155,14 @@ class TestAlokaiQueries(AlokaiGraphQLCommon):
         self.assertEqual(len(order['orderLines']), len(self.sale_order.order_line))
         self.assertAlmostEqual(order['amountTotal'], self.sale_order.amount_total, places=2)
 
+    def test_order_with_archived_product(self):
+        """An archived product has no active variant, hence no combination info."""
+        self.sale_order.order_line.product_id.product_tmpl_id.action_archive()
+        self._login()
+        query = "query ($id: Int!) { order(id: $id) { id orderLines { product { id combinationInfo } } } }"
+        body = self._gql(query, {'id': self.sale_order.id})
+        self.assertIsNone(body['data']['order']['orderLines'][0]['product']['combinationInfo'])
+
     def test_order_amounts_consistent(self):
         """amountTotal must equal untaxed + tax (arithmetic sanity)."""
         self._login()
