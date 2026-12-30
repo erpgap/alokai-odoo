@@ -15,6 +15,8 @@ fast path for the shopper and is safe to lose.
 
 import logging
 
+from werkzeug.exceptions import Forbidden
+
 from odoo import http
 from odoo.exceptions import ValidationError
 from odoo.http import request
@@ -51,6 +53,10 @@ class StripeControllerAlokai(StripeController):
         except ValidationError:
             _logger.exception("Alokai Stripe: failed to fetch intent on return.")
         else:
+            # This route is public: the Stripe payment must belong to this transaction.
+            if tx_sudo.reference != response_content.get('description'):
+                _logger.warning("Alokai Stripe: received payment data with incorrect reference")
+                raise Forbidden()
             status = response_content.get('status')
             if tx_sudo.operation != 'validation':
                 self._include_payment_intent_in_payment_data(response_content, data)
@@ -60,8 +66,8 @@ class StripeControllerAlokai(StripeController):
             # webhook. A second call for an already-processed tx is a no-op.
             tx_sudo._process('stripe', data)
 
-        # Let the storefront thank-you page read the outcome from the session.
-        request.session['__payment_monitored_tx_id__'] = tx_sudo.id
+            # Let the storefront thank-you page read the outcome from the session.
+            request.session['__payment_monitored_tx_id__'] = tx_sudo.id
 
         website = tx_sudo.sale_order_ids[:1].website_id
         success = status in _SUCCESSFUL_INTENT_STATUSES

@@ -10,7 +10,10 @@ adds an enabled test Stripe provider. The only outbound Stripe call
 
 from unittest.mock import patch
 
+from odoo.exceptions import ValidationError
+from odoo.http import root
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 from odoo.addons.graphql_alokai.tests.common import AlokaiGraphQLCommon
 
 TX_MODEL = 'payment.transaction'
@@ -136,6 +139,35 @@ class TestAlokaiStripeMutations(AlokaiGraphQLCommon):
         self.assertTrue(sent, "a PaymentIntent should have been created")
         self.assertIsInstance(sent[0].get('payment_method_types[]'), list)
         self.assertEqual(len(sent[0]['payment_method_types[]']), len(self.stripe.payment_method_ids))
+
+    def test_return_only_accepts_own_payment(self):
+        """The public return route must not open a transaction to a visitor who only knows its reference."""
+        self._add_to_cart()
+        self._select_shipping()
+        mutation = """
+            mutation ($id: Int!) { stripeTransaction(providerId: $id) { transaction } }
+        """
+        cls = type(self.env[TX_MODEL])
+        with patch.object(cls, '_send_api_request', _fake_stripe_send):
+            body = self._gql(mutation, {'id': self.stripe.id})
+        reference = body['data']['stripeTransaction']['transaction']['reference']
+        tx = self.env[TX_MODEL].sudo().search([('reference', '=', reference)])
+        url = f'/payment/stripe/return?reference={reference}&payment_intent=pi_mock_123'
+        intent = {'id': 'pi_mock_123', 'status': 'requires_payment_method'}
+
+        def visit(**mocked):
+            with patch.object(cls, '_send_api_request', **mocked), patch.object(cls, '_process') as process, \
+                    mute_logger('odoo.addons.payment_stripe_alokai.controllers.main'):
+                response = self.url_open(url, allow_redirects=False)
+            session = root.session_store.get(self.session.sid)
+            return response.status_code, process.called, session.get('__payment_monitored_tx_id__')
+
+        self.authenticate(None, None)  # another visitor
+        # Unknown to Stripe, then the payment of another transaction.
+        self.assertEqual(visit(side_effect=ValidationError('No such payment_intent')), (303, False, None))
+        self.assertEqual(visit(return_value=dict(intent, description='OTHER')), (403, False, None))
+        # The payment of this transaction.
+        self.assertEqual(visit(return_value=dict(intent, description=reference)), (303, True, tx.id))
 
     def test_stripe_provider_required(self):
         """A non-Stripe / unknown provider id is rejected cleanly."""
