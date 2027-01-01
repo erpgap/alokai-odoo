@@ -743,6 +743,9 @@ class Product(OdooObjectType):
             pricing_info['currency'] = None
         if pricing_info.get('date', False):
             pricing_info['date'] = '%s' % pricing_info['date']
+        # Dates can't be sent as JSON, Odoo's own shop removes them too
+        pricing_info.pop('discount_start_date', None)
+        pricing_info.pop('discount_end_date', None)
         pricing_info['product_taxes'] = _taxes_info(pricing_info.get('product_taxes'))
         pricing_info['taxes'] = _taxes_info(pricing_info.get('taxes'))
         if pricing_info.get('combination', False) and pricing_info['combination'].ids:
@@ -814,6 +817,9 @@ class Product(OdooObjectType):
             pricing_info['currency'] = None
         if pricing_info.get('date', False):
             pricing_info['date'] = '%s' % pricing_info['date']
+        # Dates can't be sent as JSON, Odoo's own shop removes them too
+        pricing_info.pop('discount_start_date', None)
+        pricing_info.pop('discount_end_date', None)
         pricing_info['product_taxes'] = _taxes_info(pricing_info.get('product_taxes'))
         pricing_info['taxes'] = _taxes_info(pricing_info.get('taxes'))
         if pricing_info.get('combination', False) and pricing_info['combination'].ids:
