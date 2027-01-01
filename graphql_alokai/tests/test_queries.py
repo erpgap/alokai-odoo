@@ -283,7 +283,12 @@ class TestAlokaiQueries(AlokaiGraphQLCommon):
         # first so the session carries a sale_order_id.
         self._add_to_cart()
         query = "query { paymentConfirmation { order { id name stage } } }"
-        self._gql(query)
+        self._gql(query, expect_errors=True)  # not paid, not confirmed
+
+        order = self.env['sale.order'].search([], order='id desc', limit=1)
+        order.action_confirm()
+        body = self._gql(query)
+        self.assertEqual(body['data']['paymentConfirmation']['order']['id'], order.id)
 
     # ---------------------- wishlist ------------------------------- #
     def test_wishlist_items(self):

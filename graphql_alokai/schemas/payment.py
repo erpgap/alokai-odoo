@@ -110,7 +110,7 @@ class PaymentQuery(graphene.ObjectType):
             if sale_order_id:
                 order = Order.sudo().search([('id', '=', sale_order_id)], limit=1)
 
-        if order.exists():
+        if order.exists() and order.state == 'sale':
             return CartData(order=order)
 
         raise GraphQLError(_('Cart does not exist'))
